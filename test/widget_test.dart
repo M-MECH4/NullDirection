@@ -1,0 +1,232 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:null_direction/config/app_config.dart';
+import 'package:null_direction/data/repositories/app_repository.dart';
+import 'package:null_direction/data/services/firebase_backend_service.dart';
+import 'package:null_direction/data/services/location_service.dart';
+import 'package:null_direction/domain/models/app_user.dart';
+import 'package:null_direction/domain/models/hazard_marker.dart';
+import 'package:null_direction/domain/models/location_snapshot.dart';
+import 'package:null_direction/domain/models/news_item.dart';
+import 'package:null_direction/ui/core/app_theme.dart';
+import 'package:null_direction/ui/features/about/views/about_screen.dart';
+import 'package:null_direction/ui/features/auth/view_models/auth_view_model.dart';
+import 'package:null_direction/ui/features/auth/views/login_screen.dart';
+import 'package:null_direction/ui/features/home/view_models/dashboard_view_model.dart';
+import 'package:null_direction/ui/features/home/views/home_screen.dart';
+import 'package:null_direction/ui/features/map/views/report_hazard_screen.dart';
+
+class _FakeLocationService extends LocationService {
+  @override
+  Future<LocationSnapshot> getCurrentLocation() async {
+    return LocationSnapshot(
+      latitude: 3.0715,
+      longitude: 101.5002,
+      locationName: 'FSKM, UiTM Shah Alam, Selangor',
+      capturedAt: DateTime(2026, 12, 1, 20, 30),
+    );
+  }
+}
+
+class _FakeFirebaseBackendService extends FirebaseBackendService {
+  _FakeFirebaseBackendService()
+      : super(userAgent: 'NullDirection/1.0.0 (Android 14; TestDevice; Flutter)');
+
+  bool positionUploaded = false;
+  String? lastUserAgent;
+  String? lastReportedName;
+  final List<HazardMarker> _hazards = [
+    HazardMarker(
+      id: 'h1',
+      hazardType: 'Flash Flood',
+      locationName: 'Persiaran Kayangan, Seksyen 7',
+      description: 'Water rising',
+      latitude: 3.0738,
+      longitude: 101.4917,
+      reportedBy: 'Admin',
+      reportedByUid: 'admin-uid',
+      sourceRole: 'admin',
+      reportedAt: DateTime(2026, 12, 1, 20, 0),
+    ),
+  ];
+
+  @override
+  Future<AppUser?> restoreCurrentUser() async => null;
+
+  @override
+  Future<AppUser> login({
+    required String email,
+    required String password,
+  }) async {
+    return AppUser(
+      id: 'uid-1',
+      realName: 'MUHAMAD AMSYAR IRFAN BIN MOHD AZMI',
+      email: email,
+    );
+  }
+
+  @override
+  Future<void> sendUserPosition({
+    required AppUser user,
+    required double latitude,
+    required double longitude,
+    required String locationName,
+  }) async {
+    positionUploaded = true;
+    lastUserAgent = await getUserAgent();
+    lastReportedName = user.realName;
+  }
+
+  @override
+  Future<List<HazardMarker>> fetchHazards() async => List.of(_hazards);
+
+  @override
+  Future<List<NewsItem>> fetchNews() async => const [];
+}
+
+void main() {
+  test('FirebaseBackendService fake authenticates, logs User-Agent, and fetches hazards', () async {
+    final backend = _FakeFirebaseBackendService();
+    final user = await backend.login(
+      email: 'amsyar@uitm.edu.my',
+      password: 'password123',
+    );
+    expect(user.realName, 'MUHAMAD AMSYAR IRFAN BIN MOHD AZMI');
+
+    await backend.sendUserPosition(
+      user: user,
+      latitude: 3.0715,
+      longitude: 101.5002,
+      locationName: 'UiTM Shah Alam',
+    );
+    expect(backend.positionUploaded, isTrue);
+    expect(backend.lastUserAgent, contains('NullDirection'));
+    expect(backend.lastReportedName, 'MUHAMAD AMSYAR IRFAN BIN MOHD AZMI');
+
+    final hazards = await backend.fetchHazards();
+    expect(hazards.length, 1);
+    expect(hazards.first.hazardType, 'Flash Flood');
+  });
+
+  testWidgets('AboutScreen renders Group NULL, CS266, all developers, and GitHub URL', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildLightTheme(),
+        home: const Scaffold(body: AboutScreen()),
+      ),
+    );
+
+    expect(find.text(AppConfig.appName), findsOneWidget);
+    expect(find.textContaining('Group: NULL'), findsOneWidget);
+    expect(find.textContaining('Programme Code: CS266'), findsOneWidget);
+    expect(find.text('MUHAMAD AMSYAR IRFAN BIN MOHD AZMI'), findsOneWidget);
+    expect(find.text('Student Number: 2024206188'), findsOneWidget);
+    expect(find.text('MUHAMMAD NUR AFIFI BIN SAIFUL BAHERAN'), findsOneWidget);
+    expect(find.text('Student Number: 2024243482'), findsOneWidget);
+    expect(find.text('MUHAMMAD IMAN BIN HAIRUL AKMAL'), findsOneWidget);
+    expect(find.text('Student Number: 2024679988'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text(AppConfig.githubUrl), 200);
+    expect(find.text(AppConfig.githubUrl), findsOneWidget);
+    expect(find.text(AppConfig.copyrightStatement), findsOneWidget);
+  });
+
+  testWidgets('HomeScreen greets user by real name and auto-syncs GPS location', (tester) async {
+    final backend = _FakeFirebaseBackendService();
+    final repo = AppRepository(
+      backendService: backend,
+      locationService: _FakeLocationService(),
+    );
+
+    const user = AppUser(
+      id: 'uid-1',
+      realName: 'MUHAMAD AMSYAR IRFAN BIN MOHD AZMI',
+      email: 'amsyar@uitm.edu.my',
+    );
+
+    final vm = DashboardViewModel(repository: repo, user: user);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildLightTheme(),
+        home: Scaffold(
+          body: HomeScreen(
+            viewModel: vm,
+            onOpenMap: () {},
+            onOpenNews: () {},
+            onReportHazard: () {},
+          ),
+        ),
+      ),
+    );
+
+    await vm.refreshLocationAndSync();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Welcome, MUHAMAD AMSYAR IRFAN BIN MOHD AZMI!'), findsOneWidget);
+    expect(find.text('FSKM, UiTM Shah Alam, Selangor'), findsOneWidget);
+    expect(find.text('3.071500, 101.500200'), findsOneWidget);
+    expect(backend.positionUploaded, isTrue);
+
+    vm.dispose();
+  });
+
+  testWidgets('LoginScreen shows NullDirection title and Firebase Auth form', (tester) async {
+    final repo = AppRepository(
+      backendService: _FakeFirebaseBackendService(),
+      locationService: _FakeLocationService(),
+    );
+    final authVm = AuthViewModel(repository: repo);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildLightTheme(),
+        home: LoginScreen(viewModel: authVm),
+      ),
+    );
+
+    expect(find.text(AppConfig.appName), findsWidgets);
+    expect(find.text('Sign In'), findsOneWidget);
+    expect(find.text('Register'), findsOneWidget);
+    expect(find.textContaining('nulldirectiondb'), findsOneWidget);
+  });
+
+  testWidgets('ReportHazardScreen supports quick-fill from inserted locations and detecting current location', (tester) async {
+    final backend = _FakeFirebaseBackendService();
+    final repo = AppRepository(
+      backendService: backend,
+      locationService: _FakeLocationService(),
+    );
+
+    const user = AppUser(
+      id: 'uid-1',
+      realName: 'MUHAMAD AMSYAR IRFAN BIN MOHD AZMI',
+      email: 'amsyar@uitm.edu.my',
+    );
+    final vm = DashboardViewModel(repository: repo, user: user);
+    await vm.downloadHazards();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildLightTheme(),
+        home: ReportHazardScreen(viewModel: vm),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Detect Current Location'), findsOneWidget);
+    expect(find.text('Quick-Fill Inserted Locations'), findsOneWidget);
+    expect(find.text('Persiaran Kayangan, Seksyen 7'), findsOneWidget);
+
+    await tester.tap(find.text('Persiaran Kayangan, Seksyen 7'));
+    await tester.pump();
+    expect(find.text('3.07380, 101.49170'), findsOneWidget);
+
+    await tester.tap(find.text('Detect Current Location'));
+    await tester.pump();
+    expect(find.text('3.07150, 101.50020'), findsOneWidget);
+
+    vm.dispose();
+  });
+}

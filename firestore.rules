@@ -1,0 +1,237 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Database: Cloud Firestore Enterprise (databaseId: nulldirection-db, project: nulldirectiondb)
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, must equal {uid})
+//   - realName: string (required, length 1..120)
+//   - email: string (required, length 0..160; valid email format when non-empty)
+//   - role: string (required, 'user' or 'admin'; forced to 'user' on create, immutable for non-admins)
+//   - createdAt: timestamp (required, immutable)
+//
+// Collection: hazards
+// Document ID: {hazardId} (auto-generated or custom document ID)
+// Fields (all immutable; updates disallowed):
+//   - hazardType: string (required, length 1..60)
+//   - locationName: string (required, length 1..220)
+//   - description: string (required, length 1..600)
+//   - latitude: number (required, -90..90)
+//   - longitude: number (required, -180..180)
+//   - reportedBy: string (required, length 1..120)
+//   - reportedByUid: string (required, must equal request.auth.uid on create)
+//   - sourceRole: string (required, 'crowd' or 'admin'; 'admin' restricted to admins)
+//   - reportedAt: timestamp (required)
+//
+// Collection: user_positions
+// Document ID: {positionId} (auto-generated or custom document ID)
+// Fields (all immutable; updates and deletes disallowed):
+//   - userId: string (required, must equal request.auth.uid on create)
+//   - userRealName: string (required, length 1..120)
+//   - locationName: string (required, length 1..220)
+//   - latitude: number (required, -90..90)
+//   - longitude: number (required, -180..180)
+//   - userAgent: string (required, length 1..250)
+//   - reportedAt: timestamp (required)
+//
+// Collection: news
+// Document ID: {newsId} (auto-generated or custom document ID)
+// Fields (admin-managed; updates disallowed):
+//   - title: string (required, length 1..160)
+//   - summary: string (required, length 1..1000)
+//   - category: string (required, length 1..60)
+//   - severity: string (required, one of ['info', 'warning', 'critical', 'success'])
+//   - publishedBy: string (required, length 1..120)
+//   - publishedAt: timestamp (required)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the caller is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated caller owns the target userId
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the caller is an admin via trusted custom claim or caller's users/{uid} document
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.get('role', '') == 'admin' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin')
+      );
+    }
+
+    // Verify document contains strictly the expected set of fields (no missing or extra fields)
+    function hasExactFields(data, fields) {
+      return data.keys().hasOnly(fields) && data.keys().hasAll(fields);
+    }
+
+    // Validate a required string field's type and inclusive length bounds
+    function validStringLength(data, field, minLen, maxLen) {
+      return data[field] is string &&
+             data[field].size() >= minLen &&
+             data[field].size() <= maxLen;
+    }
+
+    // Validate standard email format
+    function isValidEmail(email) {
+      return email is string &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate WGS84 latitude and longitude bounds
+    function isValidCoordinates(lat, lng) {
+      return lat is number && lat >= -90 && lat <= 90 &&
+             lng is number && lng >= -180 && lng <= 180;
+    }
+
+    // Ensure specified immutable fields were not modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data, uid) {
+      return hasExactFields(data, ['uid', 'realName', 'email', 'role', 'createdAt']) &&
+             data.uid is string && data.uid == uid &&
+             validStringLength(data, 'realName', 1, 120) &&
+             validStringLength(data, 'email', 0, 160) &&
+             (data.email.size() == 0 || isValidEmail(data.email)) &&
+             data.role is string && data.role in ['user', 'admin'] &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidHazard(data) {
+      return hasExactFields(data, [
+               'hazardType',
+               'locationName',
+               'description',
+               'latitude',
+               'longitude',
+               'reportedBy',
+               'reportedByUid',
+               'sourceRole',
+               'reportedAt'
+             ]) &&
+             validStringLength(data, 'hazardType', 1, 60) &&
+             validStringLength(data, 'locationName', 1, 220) &&
+             validStringLength(data, 'description', 1, 600) &&
+             isValidCoordinates(data.latitude, data.longitude) &&
+             validStringLength(data, 'reportedBy', 1, 120) &&
+             data.reportedByUid is string && data.reportedByUid == request.auth.uid &&
+             data.sourceRole is string && data.sourceRole in ['crowd', 'admin'] &&
+             data.reportedAt is timestamp;
+    }
+
+    function isValidUserPosition(data) {
+      return hasExactFields(data, [
+               'userId',
+               'userRealName',
+               'locationName',
+               'latitude',
+               'longitude',
+               'userAgent',
+               'reportedAt'
+             ]) &&
+             data.userId is string && data.userId == request.auth.uid &&
+             validStringLength(data, 'userRealName', 1, 120) &&
+             validStringLength(data, 'locationName', 1, 220) &&
+             isValidCoordinates(data.latitude, data.longitude) &&
+             validStringLength(data, 'userAgent', 1, 250) &&
+             data.reportedAt is timestamp;
+    }
+
+    function isValidNews(data) {
+      return hasExactFields(data, [
+               'title',
+               'summary',
+               'category',
+               'severity',
+               'publishedBy',
+               'publishedAt'
+             ]) &&
+             validStringLength(data, 'title', 1, 160) &&
+             validStringLength(data, 'summary', 1, 1000) &&
+             validStringLength(data, 'category', 1, 60) &&
+             data.severity is string && data.severity in ['info', 'warning', 'critical', 'success'] &&
+             validStringLength(data, 'publishedBy', 1, 120) &&
+             data.publishedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User profiles (contains PII; readable only by owner or admin)
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid) &&
+                       isValidUser(request.resource.data, uid) &&
+                       request.resource.data.role == 'user';
+      allow update: if isValidUser(request.resource.data, uid) &&
+                       areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+                       (
+                         (isOwner(uid) &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['realName', 'email']) &&
+                          areImmutableFieldsUnchanged(['role'])) ||
+                         isAdmin()
+                       );
+      allow delete: if false;
+    }
+
+    // Crowdsourced and official hazard reports (immutable once created)
+    match /hazards/{hazardId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+                       isValidHazard(request.resource.data) &&
+                       (request.resource.data.sourceRole == 'crowd' ||
+                        (request.resource.data.sourceRole == 'admin' && isAdmin()));
+      allow update: if false;
+      allow delete: if isAuthenticated() &&
+                       (resource.data.reportedByUid == request.auth.uid || isAdmin());
+    }
+
+    // Live GPS telemetry snapshots (private to owning user or admin; append-only)
+    match /user_positions/{positionId} {
+      allow read: if isAuthenticated() &&
+                     (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() &&
+                       isValidUserPosition(request.resource.data);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Safety advisories and news (readable by authenticated users, managed by admins)
+    match /news/{newsId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() &&
+                       isValidNews(request.resource.data);
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Default deny catch-all for any unmatched paths or subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

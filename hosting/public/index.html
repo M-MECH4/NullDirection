@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NullDirection — Firebase Operations Console</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">ND</div>
+      <div>
+        <h1>NullDirection Operations Console</h1>
+        <p>Cloud Firestore (<code>nulldirection-db</code>) • Group NULL (CS266)</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="auth-status" class="status-pill offline">Signed Out</span>
+      <button id="seed-demo-btn" class="btn btn-secondary btn-sm hidden" type="button">
+        Seed Sample Data
+      </button>
+      <button id="signout-btn" class="btn btn-secondary btn-sm hidden" type="button">
+        Sign Out
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="auth-panel" class="card auth-card">
+      <div class="card-header">
+        <div>
+          <h2>Firebase Authentication</h2>
+          <p>Sign in with your NullDirection Firebase account to access live Cloud Firestore data.</p>
+        </div>
+      </div>
+      <form id="auth-form" class="auth-grid">
+        <label id="auth-name-wrap" class="hidden">
+          Full Real Name
+          <input id="auth-name" type="text" placeholder="e.g., Muhamad Amsyar Irfan" />
+        </label>
+        <label>
+          Email Address
+          <input id="auth-email" type="email" placeholder="admin@nulldirection.app" required />
+        </label>
+        <label>
+          Password
+          <input id="auth-password" type="password" placeholder="Minimum 6 characters" required />
+        </label>
+        <div class="auth-buttons">
+          <button id="auth-submit-btn" class="btn btn-primary" type="submit">Sign In</button>
+          <button id="auth-toggle-btn" class="btn btn-secondary" type="button">
+            Switch to Register
+          </button>
+        </div>
+      </form>
+      <p id="auth-feedback" class="feedback" role="status"></p>
+    </section>
+
+    <section id="admin-notice" class="card notice-card hidden">
+      <div>
+        <strong>Standard User Session Active</strong>
+        <p id="admin-notice-text"></p>
+      </div>
+    </section>
+
+    <div id="dashboard-content" class="hidden">
+      <section class="stats-grid">
+        <article class="stat-card">
+          <span class="stat-label">Known Hazards</span>
+          <strong id="stat-hazards" class="stat-value">0</strong>
+          <span class="stat-sub">Synced live via Cloud Firestore</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">User GPS Check-ins</span>
+          <strong id="stat-positions" class="stat-value">0</strong>
+          <span class="stat-sub">Real-time mobile telemetry</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Published Advisories</span>
+          <strong id="stat-news" class="stat-value">0</strong>
+          <span class="stat-sub">Latest news feed items</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Database</span>
+          <strong class="stat-value" style="font-size: 1.15rem">nulldirection-db</strong>
+          <span id="last-updated" class="stat-sub">Firestore Enterprise • asia-southeast1</span>
+        </article>
+      </section>
+
+      <section class="workspace-grid">
+        <div class="card map-card">
+          <div class="card-header">
+            <div>
+              <h2>Live Operations Map (OpenStreetMap)</h2>
+              <p>Click anywhere on the map to fill GPS coordinates in the Hazard Input form.</p>
+            </div>
+            <div class="legend">
+              <span><i class="dot dot-admin"></i>Admin Hazard</span>
+              <span><i class="dot dot-crowd"></i>Crowd Hazard</span>
+              <span><i class="dot dot-user"></i>User Position</span>
+            </div>
+          </div>
+          <div id="map"></div>
+        </div>
+
+        <div class="card form-card">
+          <div class="card-header">
+            <div>
+              <h2>Admin Hazard Input</h2>
+              <p>Publish hazard markers synced to all mobile users in Cloud Firestore.</p>
+            </div>
+          </div>
+          <form id="hazard-form" class="form-stack">
+            <div class="quick-actions-row">
+              <button id="detect-location-btn" class="btn btn-secondary btn-sm" type="button">
+                Detect Current Location
+              </button>
+              <select id="quick-fill-select" aria-label="Quick-fill from inserted locations">
+                <option value="">Quick-fill from inserted locations...</option>
+              </select>
+            </div>
+            <label>
+              Hazard Type
+              <select id="hazard-type" required>
+                <option value="Flash Flood">Flash Flood</option>
+                <option value="Road Closure">Road Closure</option>
+                <option value="Landslide">Landslide</option>
+                <option value="Traffic Accident">Traffic Accident</option>
+                <option value="Fallen Tree">Fallen Tree</option>
+                <option value="Road Damage">Road Damage</option>
+                <option value="Utility Outage">Utility Outage</option>
+                <option value="Other Hazard">Other Hazard</option>
+              </select>
+            </label>
+            <label>
+              Hazard Location Name
+              <div class="input-with-btn">
+                <input
+                  id="hazard-location"
+                  type="text"
+                  list="inserted-locations-list"
+                  placeholder="e.g., Persiaran Kayangan, Seksyen 7"
+                  required
+                />
+                <button id="lookup-location-btn" class="btn btn-secondary btn-sm" type="button">
+                  Quick-Fill GPS
+                </button>
+              </div>
+              <datalist id="inserted-locations-list"></datalist>
+            </label>
+            <div class="coord-row">
+              <label>
+                Latitude
+                <input id="hazard-lat" type="number" step="any" placeholder="3.0738" required />
+              </label>
+              <label>
+                Longitude
+                <input id="hazard-lng" type="number" step="any" placeholder="101.4917" required />
+              </label>
+            </div>
+            <label>
+              Hazard Description
+              <textarea
+                id="hazard-description"
+                rows="3"
+                placeholder="Describe severity, lane impact, and recommended detour..."
+                required
+              ></textarea>
+            </label>
+            <label>
+              Reported By
+              <input
+                id="hazard-reporter"
+                type="text"
+                value="Administrator (NullDirection Ops)"
+                required
+              />
+            </label>
+            <button class="btn btn-primary" type="submit">Publish Hazard Marker</button>
+            <p id="hazard-feedback" class="feedback" role="status"></p>
+          </form>
+        </div>
+      </section>
+
+      <section class="tabs-section card">
+        <div class="tabs-bar">
+          <button class="tab-btn active" data-tab="positions" type="button">
+            User GPS Reports
+          </button>
+          <button class="tab-btn" data-tab="hazards" type="button">
+            Known Hazards Registry
+          </button>
+          <button class="tab-btn" data-tab="news" type="button">
+            News Delivery (Optional)
+          </button>
+        </div>
+
+        <div id="tab-positions" class="tab-panel active">
+          <div class="panel-toolbar">
+            <div>
+              <h3>Reported User Positions</h3>
+              <p>Lists user real name, time/date reported, User-Agent, location, and GPS coordinates.</p>
+            </div>
+            <input
+              id="position-search"
+              class="search-input"
+              type="search"
+              placeholder="Search by user, location, or User-Agent..."
+            />
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name of User</th>
+                  <th>Time / Date Reported</th>
+                  <th>User-Agent</th>
+                  <th>User Location</th>
+                  <th>GPS Coordinates</th>
+                </tr>
+              </thead>
+              <tbody id="positions-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="tab-hazards" class="tab-panel">
+          <div class="panel-toolbar">
+            <div>
+              <h3>Cloud Firestore Hazard Markers</h3>
+              <p>Synced to Android devices from collection <code>hazards</code>.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Hazard Type</th>
+                  <th>Location &amp; Description</th>
+                  <th>GPS Coordinates</th>
+                  <th>Reported By</th>
+                  <th>Time / Date</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="hazards-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="tab-news" class="tab-panel">
+          <div class="news-grid">
+            <form id="news-form" class="form-stack">
+              <h3>Publish News / Safety Advisory</h3>
+              <label>
+                Headline
+                <input id="news-title" type="text" placeholder="e.g., Flash Flood Alert for Klang Valley" required />
+              </label>
+              <div class="coord-row">
+                <label>
+                  Category
+                  <select id="news-category">
+                    <option value="Weather Alert">Weather Alert</option>
+                    <option value="Traffic Update">Traffic Update</option>
+                    <option value="Safety Advisory">Safety Advisory</option>
+                    <option value="System Notice">System Notice</option>
+                  </select>
+                </label>
+                <label>
+                  Severity
+                  <select id="news-severity">
+                    <option value="info">Info</option>
+                    <option value="warning">Warning</option>
+                    <option value="critical">Critical</option>
+                    <option value="success">Resolved / Good</option>
+                  </select>
+                </label>
+              </div>
+              <label>
+                Summary
+                <textarea id="news-summary" rows="3" placeholder="Details shown to mobile users..." required></textarea>
+              </label>
+              <button class="btn btn-primary" type="submit">Publish News</button>
+              <p id="news-feedback" class="feedback" role="status"></p>
+            </form>
+
+            <div>
+              <h3>Published News Feed</h3>
+              <div id="news-list" class="news-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
