@@ -1,7 +1,12 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../../config/app_config.dart';
 import '../../../../domain/models/hazard_marker.dart';
@@ -22,6 +27,35 @@ class HazardMapScreen extends StatefulWidget {
 class _HazardMapScreenState extends State<HazardMapScreen> {
   final MapController _mapController = MapController();
   String _selectedFilter = 'All';
+  bool _hasAutoCenteredOnUser = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.viewModel.addListener(_onViewModelChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.viewModel.removeListener(_onViewModelChanged);
+    _mapController.dispose();
+    super.dispose();
+  }
+
+  void _onViewModelChanged() {
+    final loc = widget.viewModel.currentLocation;
+    if (!_hasAutoCenteredOnUser && loc != null) {
+      _hasAutoCenteredOnUser = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        try {
+          _mapController.move(LatLng(loc.latitude, loc.longitude), 14);
+        } catch (_) {
+          // Ignore if map is not yet ready.
+        }
+      });
+    }
+  }
 
   LatLng get _initialCenter {
     final loc = widget.viewModel.currentLocation;
@@ -42,6 +76,201 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
     } else {
       widget.viewModel.refreshLocationAndSync();
     }
+  }
+
+  void _fitMarkersOnMap(List<HazardMarker> markers) {
+    if (markers.isEmpty) return;
+    try {
+      if (markers.length == 1) {
+        final m = markers.first;
+        _mapController.move(LatLng(m.latitude, m.longitude), 15);
+        return;
+      }
+      final points =
+          markers.map((m) => LatLng(m.latitude, m.longitude)).toList();
+      final bounds = LatLngBounds.fromPoints(points);
+      _mapController.fitCamera(
+        CameraFit.bounds(
+          bounds: bounds,
+          padding: const EdgeInsets.fromLTRB(48, 130, 48, 96),
+          maxZoom: 15,
+        ),
+      );
+    } catch (_) {
+      // Ignore if map controller is not attached.
+    }
+  }
+
+  Future<void> _downloadMarkers() async {
+    final vm = widget.viewModel;
+    await vm.downloadHazards();
+    if (!mounted) return;
+
+    if (vm.hazardsError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.hazardRed,
+          content: Text('Download failed: ${vm.hazardsError}'),
+        ),
+      );
+      return;
+    }
+
+    final filtered = _selectedFilter == 'All'
+        ? vm.hazards
+        : vm.hazards.where((h) => h.hazardType == _selectedFilter).toList();
+    _fitMarkersOnMap(filtered.isNotEmpty ? filtered : vm.hazards);
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Downloaded ${vm.hazards.length} hazard marker${vm.hazards.length == 1 ? '' : 's'} from server.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exportMarkersJson(List<HazardMarker> hazards) async {
+    if (kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Use the Web Console table to export markers on web.'),
+        ),
+      );
+      return;
+    }
+
+    try {
+      final dir = await getExternalStorageDirectory() ??
+          await getApplicationDocumentsDirectory();
+      final file = File('${dir.path}/nulldirection_hazards.json');
+      final payload = hazards
+          .map(
+            (h) => {
+              'id': h.id,
+              'hazardType': h.hazardType,
+              'locationName': h.locationName,
+              'description': h.description,
+              'latitude': h.latitude,
+              'longitude': h.longitude,
+              'reportedBy': h.reportedBy,
+              'sourceRole': h.sourceRole,
+              'reportedAt': h.reportedAt.toIso8601String(),
+            },
+          )
+          .toList();
+      await file.writeAsString(
+        const JsonEncoder.withIndent('  ').convert({'hazards': payload}),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved markers file to ${file.path}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.hazardRed,
+          content: Text('Could not save file: $e'),
+        ),
+      );
+    }
+  }
+
+  void _showDownloadedMarkersSheet(List<HazardMarker> hazards) {
+    final fmt = DateFormat('dd MMM yyyy, hh:mm a');
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.55,
+          minChildSize: 0.35,
+          maxChildSize: 0.85,
+          builder: (_, scrollController) {
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 16, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Downloaded Markers (${hazards.length})',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: hazards.isEmpty
+                            ? null
+                            : () {
+                                Navigator.of(sheetContext).pop();
+                                _exportMarkersJson(hazards);
+                              },
+                        icon: const Icon(Icons.save_alt_rounded, size: 18),
+                        label: const Text('Save JSON'),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: hazards.isEmpty
+                      ? const Center(
+                          child: Text('No hazard markers downloaded yet.'),
+                        )
+                      : ListView.separated(
+                          controller: scrollController,
+                          itemCount: hazards.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (_, index) {
+                            final h = hazards[index];
+                            final visual = hazardVisualFor(h.hazardType);
+                            return ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor:
+                                    visual.color.withValues(alpha: 0.14),
+                                child: Icon(visual.icon, color: visual.color),
+                              ),
+                              title: Text(
+                                h.hazardType,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                '${h.locationName}\n${h.reportedBy} • ${fmt.format(h.reportedAt)}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              isThreeLine: true,
+                              trailing: const Icon(Icons.near_me_outlined),
+                              onTap: () {
+                                Navigator.of(sheetContext).pop();
+                                _mapController.move(
+                                  LatLng(h.latitude, h.longitude),
+                                  15.5,
+                                );
+                                _showHazardDetails(h);
+                              },
+                            );
+                          },
+                        ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 
   Future<void> _openReportScreen([LatLng? point]) async {
@@ -349,17 +578,21 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              '${filteredHazards.length} hazard markers • Long-press map to pin',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                            child: InkWell(
+                              onTap: () =>
+                                  _showDownloadedMarkersSheet(filteredHazards),
+                              child: Text(
+                                '${filteredHazards.length} hazard markers • Tap to view list',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ),
                           TextButton.icon(
                             onPressed:
-                                vm.isLoadingHazards ? null : vm.downloadHazards,
+                                vm.isLoadingHazards ? null : _downloadMarkers,
                             icon: vm.isLoadingHazards
                                 ? const SizedBox(
                                     width: 14,
@@ -368,7 +601,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
                                       strokeWidth: 2,
                                     ),
                                   )
-                                : const Icon(Icons.refresh_rounded, size: 18),
+                                : const Icon(Icons.download_rounded, size: 18),
                             label: const Text('Download'),
                           ),
                         ],

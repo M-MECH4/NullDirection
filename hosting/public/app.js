@@ -636,6 +636,29 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
 
 document.getElementById('position-search').addEventListener('input', renderPositionsTable);
 
+document.getElementById('export-hazards-btn').addEventListener('click', () => {
+  const payload = state.hazards.map((h) => ({
+    id: h.id,
+    hazardType: h.hazardType,
+    locationName: h.locationName,
+    description: h.description,
+    latitude: h.latitude,
+    longitude: h.longitude,
+    reportedBy: h.reportedBy,
+    sourceRole: h.sourceRole,
+    reportedAt: toDate(h.reportedAt)?.toISOString() || null,
+  }));
+  const blob = new Blob([JSON.stringify({ hazards: payload }, null, 2)], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'nulldirection_hazards.json';
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
 onAuthStateChanged(auth, async (user) => {
   const statusEl = document.getElementById('auth-status');
   const authPanel = document.getElementById('auth-panel');

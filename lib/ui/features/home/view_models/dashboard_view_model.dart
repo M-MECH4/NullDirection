@@ -164,6 +164,9 @@ class DashboardViewModel extends ChangeNotifier {
         notifyListeners();
       }
     }
+    if (_hazardsError == null && !_disposed) {
+      await loadNews();
+    }
   }
 
   Future<void> loadNews() async {
