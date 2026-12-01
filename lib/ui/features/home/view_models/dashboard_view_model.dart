@@ -70,8 +70,8 @@ class DashboardViewModel extends ChangeNotifier {
     await Future.wait([
       refreshLocationAndSync(),
       downloadHazards(),
-      loadNews(),
     ]);
+    await loadNews();
     _startAutoSyncTimer();
   }
 
@@ -173,19 +173,59 @@ class DashboardViewModel extends ChangeNotifier {
     _newsError = null;
     notifyListeners();
 
+    List<NewsItem> adminNews = const [];
+    String? firestoreError;
+
     try {
-      final items = await _repository.fetchNews();
-      if (_disposed) return;
-      _news = items;
+      adminNews = await _repository.fetchNews();
     } catch (e) {
-      if (_disposed) return;
-      _newsError = e.toString();
-    } finally {
-      if (!_disposed) {
-        _isLoadingNews = false;
-        notifyListeners();
-      }
+      firestoreError = e.toString();
     }
+
+    final loc = _currentLocation;
+    NewsItem? weatherAdvisory;
+    try {
+      weatherAdvisory = await _repository.fetchLiveWeatherAdvisory(
+        latitude: loc?.latitude ?? 3.0715,
+        longitude: loc?.longitude ?? 101.5002,
+        locationName: loc?.locationName ?? 'Shah Alam, Selangor',
+      );
+    } catch (_) {
+      weatherAdvisory = null;
+    }
+
+    if (_disposed) return;
+
+    final hazardBulletins = _hazards.take(5).map((h) {
+      final lower = h.hazardType.toLowerCase();
+      final severity = (lower.contains('flood') ||
+              lower.contains('landslide') ||
+              lower.contains('closure'))
+          ? 'critical'
+          : 'warning';
+      return NewsItem(
+        id: 'hazard_${h.id}',
+        title: '${h.hazardType} Reported — ${h.locationName}',
+        summary: h.description,
+        category: 'Hazard Alert',
+        severity: severity,
+        publishedBy: h.reportedBy,
+        publishedAt: h.reportedAt,
+      );
+    }).toList();
+
+    final combined = <NewsItem>[
+      ...adminNews,
+      ...? (weatherAdvisory != null ? [weatherAdvisory] : null),
+      ...hazardBulletins,
+    ];
+
+    _news = combined;
+    if (combined.isEmpty && firestoreError != null) {
+      _newsError = firestoreError;
+    }
+    _isLoadingNews = false;
+    notifyListeners();
   }
 
   Future<String> resolveAddress(double lat, double lng) {
@@ -250,13 +290,14 @@ class DashboardViewModel extends ChangeNotifier {
       reportedByUid: _user.id,
     );
     await downloadHazards();
+    await loadNews();
     return created;
   }
 
   Future<void> deleteHazard(String hazardId) async {
     await _repository.deleteHazard(hazardId);
     _hazards = _hazards.where((h) => h.id != hazardId).toList();
-    notifyListeners();
+    await loadNews();
   }
 
   @override

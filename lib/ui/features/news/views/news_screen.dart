@@ -22,6 +22,14 @@ class NewsScreen extends StatelessWidget {
     }
   }
 
+  IconData _categoryIcon(String category) {
+    final lower = category.toLowerCase();
+    if (lower.contains('weather')) return Icons.thunderstorm_outlined;
+    if (lower.contains('hazard')) return Icons.warning_amber_rounded;
+    if (lower.contains('traffic')) return Icons.traffic_rounded;
+    return Icons.campaign_rounded;
+  }
+
   @override
   Widget build(BuildContext context) {
     final dateFmt = DateFormat('dd MMM yyyy, hh:mm a');
@@ -42,9 +50,20 @@ class NewsScreen extends StatelessWidget {
                     Card(
                       child: Padding(
                         padding: const EdgeInsets.all(20),
-                        child: Text(
-                          viewModel.newsError ??
-                              'No news or advisories available right now.',
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              viewModel.newsError ??
+                                  'No news or advisories available right now.',
+                            ),
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              onPressed: viewModel.loadNews,
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: const Text('Refresh Advisories'),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -74,13 +93,24 @@ class NewsScreen extends StatelessWidget {
                                     color: accent.withValues(alpha: 0.14),
                                     borderRadius: BorderRadius.circular(999),
                                   ),
-                                  child: Text(
-                                    item.category,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: accent,
-                                    ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        _categoryIcon(item.category),
+                                        size: 13,
+                                        color: accent,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        item.category,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: accent,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                                 const Spacer(),

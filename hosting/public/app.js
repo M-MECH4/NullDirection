@@ -678,6 +678,8 @@ onAuthStateChanged(auth, async (user) => {
   signOutBtn.classList.remove('hidden');
   seedBtn.classList.toggle('hidden', !isAdmin);
   adminNotice.classList.toggle('hidden', isAdmin);
+  document.getElementById('news-form').classList.toggle('hidden', !isAdmin);
+  document.getElementById('news-admin-only').classList.toggle('hidden', isAdmin);
 
   if (!isAdmin) {
     document.getElementById('admin-notice-text').textContent =

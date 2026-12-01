@@ -5,6 +5,7 @@ import 'package:null_direction/config/app_config.dart';
 import 'package:null_direction/data/repositories/app_repository.dart';
 import 'package:null_direction/data/services/firebase_backend_service.dart';
 import 'package:null_direction/data/services/location_service.dart';
+import 'package:null_direction/data/services/news_feed_service.dart';
 import 'package:null_direction/domain/models/app_user.dart';
 import 'package:null_direction/domain/models/hazard_marker.dart';
 import 'package:null_direction/domain/models/location_snapshot.dart';
@@ -25,6 +26,25 @@ class _FakeLocationService extends LocationService {
       longitude: 101.5002,
       locationName: 'FSKM, UiTM Shah Alam, Selangor',
       capturedAt: DateTime(2026, 12, 1, 20, 30),
+    );
+  }
+}
+
+class _FakeNewsFeedService extends NewsFeedService {
+  @override
+  Future<NewsItem?> fetchLocalWeatherAdvisory({
+    required double latitude,
+    required double longitude,
+    required String locationName,
+  }) async {
+    return NewsItem(
+      id: 'weather_live',
+      title: 'Weather & Road Advisory — Shah Alam',
+      summary: 'Partly cloudy • 27.0°C • Rain 0.0 mm.',
+      category: 'Weather Bulletin',
+      severity: 'info',
+      publishedBy: 'Open-Meteo Live Feed',
+      publishedAt: DateTime(2026, 12, 2, 1, 40),
     );
   }
 }
@@ -145,6 +165,7 @@ void main() {
     final repo = AppRepository(
       backendService: backend,
       locationService: _FakeLocationService(),
+      newsFeedService: _FakeNewsFeedService(),
     );
 
     const user = AppUser(
@@ -234,6 +255,28 @@ void main() {
     await tester.tap(find.text('Detect Current Location'));
     await tester.pump();
     expect(find.text('3.07150, 101.50020'), findsOneWidget);
+
+    vm.dispose();
+  });
+
+  test('DashboardViewModel.loadNews combines weather bulletin and hazard alerts', () async {
+    final repo = AppRepository(
+      backendService: _FakeFirebaseBackendService(),
+      locationService: _FakeLocationService(),
+      newsFeedService: _FakeNewsFeedService(),
+    );
+    const user = AppUser(
+      id: 'uid-1',
+      realName: 'MUHAMAD AMSYAR IRFAN BIN MOHD AZMI',
+      email: 'amsyar@uitm.edu.my',
+    );
+    final vm = DashboardViewModel(repository: repo, user: user);
+
+    await vm.downloadHazards();
+    await vm.loadNews();
+
+    expect(vm.news.any((n) => n.category == 'Weather Bulletin'), isTrue);
+    expect(vm.news.any((n) => n.category == 'Hazard Alert'), isTrue);
 
     vm.dispose();
   });

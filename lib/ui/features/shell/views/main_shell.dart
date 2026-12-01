@@ -115,6 +115,9 @@ class _MainShellState extends State<MainShell> {
         selectedIndex: _selectedIndex,
         onDestinationSelected: (index) {
           setState(() => _selectedIndex = index);
+          if (index == 2) {
+            _dashboardViewModel.loadNews();
+          }
         },
         destinations: const [
           NavigationDestination(

@@ -256,7 +256,11 @@
 
         <div id="tab-news" class="tab-panel">
           <div class="news-grid">
-            <form id="news-form" class="form-stack">
+            <div>
+              <p id="news-admin-only" class="feedback hidden">
+                Sign in with an Admin account to publish or delete official advisories.
+              </p>
+              <form id="news-form" class="form-stack">
               <h3>Publish News / Safety Advisory</h3>
               <label>
                 Headline
@@ -288,7 +292,8 @@
               </label>
               <button class="btn btn-primary" type="submit">Publish News</button>
               <p id="news-feedback" class="feedback" role="status"></p>
-            </form>
+              </form>
+            </div>
 
             <div>
               <h3>Published News Feed</h3>

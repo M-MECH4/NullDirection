@@ -1,5 +1,6 @@
 import 'package:null_direction/data/services/firebase_backend_service.dart';
 import 'package:null_direction/data/services/location_service.dart';
+import 'package:null_direction/data/services/news_feed_service.dart';
 import 'package:null_direction/domain/models/app_user.dart';
 import 'package:null_direction/domain/models/hazard_marker.dart';
 import 'package:null_direction/domain/models/location_snapshot.dart';
@@ -9,10 +10,12 @@ class AppRepository {
   AppRepository({
     required this._backendService,
     required this._locationService,
-  });
+    NewsFeedService? newsFeedService,
+  }) : _newsFeedService = newsFeedService ?? NewsFeedService();
 
   final FirebaseBackendService _backendService;
   final LocationService _locationService;
+  final NewsFeedService _newsFeedService;
 
   Future<AppUser?> restoreSession() => _backendService.restoreCurrentUser();
 
@@ -85,4 +88,16 @@ class AppRepository {
       _backendService.deleteHazard(hazardId);
 
   Future<List<NewsItem>> fetchNews() => _backendService.fetchNews();
+
+  Future<NewsItem?> fetchLiveWeatherAdvisory({
+    required double latitude,
+    required double longitude,
+    required String locationName,
+  }) {
+    return _newsFeedService.fetchLocalWeatherAdvisory(
+      latitude: latitude,
+      longitude: longitude,
+      locationName: locationName,
+    );
+  }
 }
