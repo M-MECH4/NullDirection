@@ -73,7 +73,7 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) {
+      builder: (sheetContext) {
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
           child: Column(
@@ -173,6 +173,61 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
                 value:
                     '${hazard.latitude.toStringAsFixed(6)}, ${hazard.longitude.toStringAsFixed(6)}',
               ),
+              if (hazard.reportedByUid == widget.viewModel.user.id ||
+                  widget.viewModel.user.role == 'admin') ...[
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.hazardRed,
+                      side: BorderSide(
+                        color: AppTheme.hazardRed.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    onPressed: () async {
+                      final confirmed = await showDialog<bool>(
+                        context: sheetContext,
+                        builder: (dialogContext) => AlertDialog(
+                          title: const Text('Delete Hazard Marker?'),
+                          content: Text(
+                            'Remove "${hazard.hazardType}" at ${hazard.locationName}?',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.of(dialogContext).pop(false),
+                              child: const Text('Cancel'),
+                            ),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppTheme.hazardRed,
+                              ),
+                              onPressed: () =>
+                                  Navigator.of(dialogContext).pop(true),
+                              child: const Text('Delete'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirmed != true) return;
+                      await widget.viewModel.deleteHazard(hazard.id);
+                      if (sheetContext.mounted) {
+                        Navigator.of(sheetContext).pop();
+                      }
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Hazard marker deleted.'),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    label: const Text('Delete Marker'),
+                  ),
+                ),
+              ],
             ],
           ),
         );

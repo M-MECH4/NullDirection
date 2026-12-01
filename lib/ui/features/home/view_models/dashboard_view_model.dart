@@ -253,6 +253,12 @@ class DashboardViewModel extends ChangeNotifier {
     return created;
   }
 
+  Future<void> deleteHazard(String hazardId) async {
+    await _repository.deleteHazard(hazardId);
+    _hazards = _hazards.where((h) => h.id != hazardId).toList();
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _disposed = true;

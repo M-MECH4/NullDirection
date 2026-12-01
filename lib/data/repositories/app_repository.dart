@@ -81,5 +81,8 @@ class AppRepository {
     );
   }
 
+  Future<void> deleteHazard(String hazardId) =>
+      _backendService.deleteHazard(hazardId);
+
   Future<List<NewsItem>> fetchNews() => _backendService.fetchNews();
 }

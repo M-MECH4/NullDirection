@@ -82,6 +82,11 @@ class _FakeFirebaseBackendService extends FirebaseBackendService {
   Future<List<HazardMarker>> fetchHazards() async => List.of(_hazards);
 
   @override
+  Future<void> deleteHazard(String hazardId) async {
+    _hazards.removeWhere((h) => h.id == hazardId);
+  }
+
+  @override
   Future<List<NewsItem>> fetchNews() async => const [];
 }
 
@@ -107,6 +112,9 @@ void main() {
     final hazards = await backend.fetchHazards();
     expect(hazards.length, 1);
     expect(hazards.first.hazardType, 'Flash Flood');
+
+    await backend.deleteHazard('h1');
+    expect(await backend.fetchHazards(), isEmpty);
   });
 
   testWidgets('AboutScreen renders Group NULL, CS266, all developers, and GitHub URL', (tester) async {

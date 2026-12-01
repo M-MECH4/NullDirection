@@ -232,6 +232,10 @@ class FirebaseBackendService {
     );
   }
 
+  Future<void> deleteHazard(String hazardId) async {
+    await _db.collection('hazards').doc(hazardId).delete();
+  }
+
   Future<List<NewsItem>> fetchNews() async {
     final snap = await _db
         .collection('news')

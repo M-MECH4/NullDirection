@@ -192,6 +192,8 @@ function renderMap() {
       fillOpacity: 0.92,
     });
 
+    const canDelete =
+      state.isAdmin || (state.user && h.reportedByUid === state.user.uid);
     marker.bindPopup(`
       <strong>${escapeHtml(h.hazardType)}</strong><br/>
       <span>${escapeHtml(h.locationName)}</span><br/>
@@ -199,6 +201,11 @@ function renderMap() {
       <hr style="margin:6px 0;border-color:#cbd5e1;" />
       <small><b>Reported by:</b> ${escapeHtml(h.reportedBy)}</small><br/>
       <small><b>Time/Date:</b> ${escapeHtml(formatDateTime(h.reportedAt))}</small>
+      ${
+        canDelete
+          ? `<div style="margin-top:8px;"><button type="button" data-delete-hazard="${escapeHtml(h.id)}" style="background:#ef4444;color:#fff;border:none;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:12px;">Remove Marker</button></div>`
+          : ''
+      }
     `);
     marker.addTo(hazardLayer);
   }
@@ -519,6 +526,13 @@ document.getElementById('hazards-tbody').addEventListener('click', async (e) => 
   const btn = e.target.closest('[data-delete-hazard]');
   if (!btn) return;
   await deleteDoc(doc(db, 'hazards', btn.dataset.deleteHazard));
+});
+
+document.getElementById('map').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-delete-hazard]');
+  if (!btn) return;
+  await deleteDoc(doc(db, 'hazards', btn.dataset.deleteHazard));
+  map.closePopup();
 });
 
 document.getElementById('news-list').addEventListener('click', async (e) => {
