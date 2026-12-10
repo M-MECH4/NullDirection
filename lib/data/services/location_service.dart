@@ -18,6 +18,10 @@ class LocationAccessException implements Exception {
 }
 
 class LocationService {
+  LocationService({http.Client? client}) : _client = client ?? http.Client();
+
+  final http.Client _client;
+
   Future<LocationSnapshot> getCurrentLocation() async {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
@@ -92,7 +96,7 @@ class LocationService {
         'lat': latitude.toString(),
         'lon': longitude.toString(),
       });
-      final response = await http
+      final response = await _client
           .get(uri, headers: {'User-Agent': '${AppConfig.appName}/${AppConfig.appVersion}'})
           .timeout(const Duration(seconds: 6));
       if (response.statusCode == 200) {
@@ -109,56 +113,70 @@ class LocationService {
     return 'GPS (${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)})';
   }
 
-  Future<LocationSnapshot?> geocodeLocation(String query) async {
+  Future<List<LocationSnapshot>> searchLocations(String query) async {
     final trimmed = query.trim();
-    if (trimmed.isEmpty) return null;
+    if (trimmed.isEmpty) return const [];
 
-    try {
-      final locations = await Geocoding().locationFromAddress(trimmed);
-      if (locations.isNotEmpty) {
-        final loc = locations.first;
-        final resolvedName = await reverseGeocode(loc.latitude, loc.longitude);
-        return LocationSnapshot(
-          latitude: loc.latitude,
-          longitude: loc.longitude,
-          locationName: resolvedName.startsWith('GPS (') ? trimmed : resolvedName,
-          capturedAt: DateTime.now(),
-        );
-      }
-    } catch (_) {
-      // Fall back to OpenStreetMap Nominatim search below.
-    }
-
+    final resultsList = <LocationSnapshot>[];
     try {
       final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
         'format': 'jsonv2',
-        'limit': '1',
+        'limit': '5',
         'q': trimmed,
       });
-      final response = await http
+      final response = await _client
           .get(uri, headers: {'User-Agent': '${AppConfig.appName}/${AppConfig.appVersion}'})
           .timeout(const Duration(seconds: 8));
       if (response.statusCode == 200) {
-        final results = jsonDecode(response.body);
-        if (results is List && results.isNotEmpty) {
-          final first = results.first as Map<String, dynamic>;
-          final lat = double.tryParse(first['lat'].toString());
-          final lng = double.tryParse(first['lon'].toString());
-          if (lat != null && lng != null) {
-            final name = (first['display_name'] ?? trimmed).toString().trim();
-            return LocationSnapshot(
-              latitude: lat,
-              longitude: lng,
-              locationName: name.isNotEmpty ? name : trimmed,
-              capturedAt: DateTime.now(),
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is! Map<String, dynamic>) continue;
+            final lat = double.tryParse((item['lat'] ?? '').toString());
+            final lng = double.tryParse((item['lon'] ?? '').toString());
+            if (lat == null || lng == null) continue;
+            final name = (item['display_name'] ?? trimmed).toString().trim();
+            resultsList.add(
+              LocationSnapshot(
+                latitude: lat,
+                longitude: lng,
+                locationName: name.isNotEmpty ? name : trimmed,
+                capturedAt: DateTime.now(),
+              ),
             );
           }
         }
       }
     } catch (_) {
-      return null;
+      // Fall back to platform geocoder below.
     }
 
-    return null;
+    if (resultsList.isNotEmpty) {
+      return resultsList;
+    }
+
+    try {
+      final locations = await Geocoding().locationFromAddress(trimmed);
+      for (final loc in locations.take(5)) {
+        final resolvedName = await reverseGeocode(loc.latitude, loc.longitude);
+        resultsList.add(
+          LocationSnapshot(
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            locationName: resolvedName.startsWith('GPS (') ? trimmed : resolvedName,
+            capturedAt: DateTime.now(),
+          ),
+        );
+      }
+    } catch (_) {
+      return const [];
+    }
+
+    return resultsList;
+  }
+
+  Future<LocationSnapshot?> geocodeLocation(String query) async {
+    final matches = await searchLocations(query);
+    return matches.isEmpty ? null : matches.first;
   }
 }

@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../../../config/app_config.dart';
 import '../../../../domain/models/hazard_marker.dart';
+import '../../../../domain/models/location_snapshot.dart';
 import '../../../core/app_theme.dart';
 import '../../../core/hazard_style.dart';
 import '../../home/view_models/dashboard_view_model.dart';
@@ -26,8 +27,12 @@ class HazardMapScreen extends StatefulWidget {
 
 class _HazardMapScreenState extends State<HazardMapScreen> {
   final MapController _mapController = MapController();
+  final TextEditingController _searchController = TextEditingController();
   String _selectedFilter = 'All';
   bool _hasAutoCenteredOnUser = false;
+  bool _isSearchingLocation = false;
+  List<LocationSnapshot> _searchResults = const [];
+  LocationSnapshot? _searchedLocation;
 
   @override
   void initState() {
@@ -38,8 +43,62 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
   @override
   void dispose() {
     widget.viewModel.removeListener(_onViewModelChanged);
+    _searchController.dispose();
     _mapController.dispose();
     super.dispose();
+  }
+
+  Future<void> _searchLocation() async {
+    final query = _searchController.text.trim();
+    if (query.isEmpty) {
+      setState(() {
+        _searchResults = const [];
+      });
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() => _isSearchingLocation = true);
+
+    final matches = await widget.viewModel.searchLocations(query);
+    if (!mounted) return;
+
+    setState(() {
+      _isSearchingLocation = false;
+      _searchResults = matches;
+    });
+
+    if (matches.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No locations found for "$query".')),
+      );
+    } else if (matches.length == 1) {
+      _selectSearchResult(matches.first);
+    }
+  }
+
+  void _selectSearchResult(LocationSnapshot location) {
+    setState(() {
+      _searchedLocation = location;
+      _searchResults = const [];
+      _searchController.text = location.locationName;
+    });
+    try {
+      _mapController.move(
+        LatLng(location.latitude, location.longitude),
+        15.5,
+      );
+    } catch (_) {
+      // Ignore if map controller is not attached.
+    }
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() {
+      _searchResults = const [];
+      _searchedLocation = null;
+    });
   }
 
   void _onViewModelChanged() {
@@ -534,6 +593,36 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
                 ),
               ),
             ),
+          if (_searchedLocation != null)
+            Marker(
+              point: LatLng(
+                _searchedLocation!.latitude,
+                _searchedLocation!.longitude,
+              ),
+              width: 44,
+              height: 44,
+              child: Tooltip(
+                message: _searchedLocation!.locationName,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: AppTheme.navySlate,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2.5),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black26,
+                        blurRadius: 6,
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.search_rounded,
+                    color: AppTheme.amberAccent,
+                    size: 22,
+                  ),
+                ),
+              ),
+            ),
         ];
 
         return Stack(
@@ -560,6 +649,107 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Material(
+                    elevation: 2,
+                    borderRadius: BorderRadius.circular(14),
+                    color: Colors.white.withValues(alpha: 0.96),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.search_rounded,
+                            color: AppTheme.navySlate,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _searchController,
+                              textInputAction: TextInputAction.search,
+                              onSubmitted: (_) => _searchLocation(),
+                              decoration: const InputDecoration(
+                                hintText: 'Search location (e.g., UiTM Jasin, Shah Alam)...',
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                filled: false,
+                                isDense: true,
+                                contentPadding: EdgeInsets.symmetric(vertical: 8),
+                              ),
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                          if (_searchController.text.isNotEmpty ||
+                              _searchedLocation != null)
+                            IconButton(
+                              tooltip: 'Clear search',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: _clearSearch,
+                            ),
+                          TextButton(
+                            onPressed:
+                                _isSearchingLocation ? null : _searchLocation,
+                            child: _isSearchingLocation
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Text('Search'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_searchResults.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Material(
+                      elevation: 3,
+                      borderRadius: BorderRadius.circular(12),
+                      color: Colors.white,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 200),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          padding: EdgeInsets.zero,
+                          itemCount: _searchResults.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (_, index) {
+                            final item = _searchResults[index];
+                            return ListTile(
+                              dense: true,
+                              leading: const Icon(
+                                Icons.place_outlined,
+                                color: AppTheme.tealPrimary,
+                                size: 20,
+                              ),
+                              title: Text(
+                                item.locationName,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                              subtitle: Text(
+                                item.formattedCoordinates,
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 11,
+                                ),
+                              ),
+                              onTap: () => _selectSearchResult(item),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
                   Material(
                     elevation: 2,
                     borderRadius: BorderRadius.circular(14),
@@ -647,6 +837,80 @@ class _HazardMapScreenState extends State<HazardMapScreen> {
                     child: Text(
                       'Could not download markers: ${vm.hazardsError}',
                       style: const TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  ),
+                ),
+              ),
+            if (_searchedLocation != null)
+              Positioned(
+                bottom: 16,
+                left: 16,
+                right: 165,
+                child: Material(
+                  elevation: 3,
+                  borderRadius: BorderRadius.circular(14),
+                  color: Colors.white.withValues(alpha: 0.97),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _searchedLocation!.locationName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () => _openReportScreen(
+                                LatLng(
+                                  _searchedLocation!.latitude,
+                                  _searchedLocation!.longitude,
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.add_location_alt_outlined,
+                                size: 15,
+                              ),
+                              label: const Text(
+                                'Report Here',
+                                style: TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: _clearSearch,
+                              child: const Text(
+                                'Clear',
+                                style: TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ),

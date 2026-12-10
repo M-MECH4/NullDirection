@@ -49,6 +49,9 @@ class AppRepository {
   Future<LocationSnapshot?> geocodeLocation(String query) =>
       _locationService.geocodeLocation(query);
 
+  Future<List<LocationSnapshot>> searchLocations(String query) =>
+      _locationService.searchLocations(query);
+
   Future<void> uploadPosition({
     required AppUser user,
     required LocationSnapshot location,

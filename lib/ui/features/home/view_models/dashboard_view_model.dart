@@ -276,6 +276,33 @@ class DashboardViewModel extends ChangeNotifier {
     return _repository.geocodeLocation(trimmed);
   }
 
+  Future<List<LocationSnapshot>> searchLocations(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+
+    final lower = trimmed.toLowerCase();
+    final seen = <String>{};
+    final combined = <LocationSnapshot>[];
+
+    for (final item in insertedLocations) {
+      if (item.locationName.toLowerCase().contains(lower)) {
+        final key = item.locationName.trim().toLowerCase();
+        if (seen.add(key)) {
+          combined.add(item);
+        }
+      }
+    }
+
+    final remote = await _repository.searchLocations(trimmed);
+    for (final item in remote) {
+      final key = item.locationName.trim().toLowerCase();
+      if (seen.add(key)) {
+        combined.add(item);
+      }
+    }
+    return combined;
+  }
+
   Future<HazardMarker> submitCrowdsourcedHazard({
     required String hazardType,
     required String locationName,

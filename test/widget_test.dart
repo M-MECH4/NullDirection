@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:null_direction/config/app_config.dart';
 import 'package:null_direction/data/repositories/app_repository.dart';
@@ -16,9 +19,12 @@ import 'package:null_direction/ui/features/auth/view_models/auth_view_model.dart
 import 'package:null_direction/ui/features/auth/views/login_screen.dart';
 import 'package:null_direction/ui/features/home/view_models/dashboard_view_model.dart';
 import 'package:null_direction/ui/features/home/views/home_screen.dart';
+import 'package:null_direction/ui/features/map/views/hazard_map_screen.dart';
 import 'package:null_direction/ui/features/map/views/report_hazard_screen.dart';
 
 class _FakeLocationService extends LocationService {
+  _FakeLocationService({super.client});
+
   @override
   Future<LocationSnapshot> getCurrentLocation() async {
     return LocationSnapshot(
@@ -277,6 +283,77 @@ void main() {
 
     expect(vm.news.any((n) => n.category == 'Weather Bulletin'), isTrue);
     expect(vm.news.any((n) => n.category == 'Hazard Alert'), isTrue);
+
+    vm.dispose();
+  });
+
+  test('LocationService.searchLocations parses Nominatim results', () async {
+    final mockClient = MockClient((request) async {
+      expect(request.url.host, 'nominatim.openstreetmap.org');
+      expect(request.url.queryParameters['q'], 'UiTM Jasin');
+      return http.Response(
+        jsonEncode([
+          {
+            'lat': '2.2243',
+            'lon': '102.4563',
+            'display_name': 'Kolej UiTM Jasin, Merlimau, Malacca',
+          },
+        ]),
+        200,
+      );
+    });
+
+    final service = LocationService(client: mockClient);
+    final results = await service.searchLocations('UiTM Jasin');
+    expect(results.length, 1);
+    expect(results.first.locationName, 'Kolej UiTM Jasin, Merlimau, Malacca');
+    expect(results.first.latitude, closeTo(2.2243, 0.0001));
+  });
+
+  testWidgets('HazardMapScreen searches location and displays Report Here action', (tester) async {
+    final mockClient = MockClient((request) async {
+      return http.Response(
+        jsonEncode([
+          {
+            'lat': '2.2243',
+            'lon': '102.4563',
+            'display_name': 'Kolej UiTM Jasin, Malacca',
+          },
+        ]),
+        200,
+      );
+    });
+
+    final repo = AppRepository(
+      backendService: _FakeFirebaseBackendService(),
+      locationService: _FakeLocationService(client: mockClient),
+      newsFeedService: _FakeNewsFeedService(),
+    );
+    const user = AppUser(
+      id: 'uid-1',
+      realName: 'MUHAMAD AMSYAR IRFAN BIN MOHD AZMI',
+      email: 'amsyar@uitm.edu.my',
+    );
+    final vm = DashboardViewModel(repository: repo, user: user);
+    await vm.downloadHazards();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildLightTheme(),
+        home: Scaffold(body: HazardMapScreen(viewModel: vm)),
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(
+      find.byType(TextField),
+      'Kolej UiTM Jasin',
+    );
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kolej UiTM Jasin, Malacca'), findsWidgets);
+    expect(find.text('Report Here'), findsOneWidget);
 
     vm.dispose();
   });

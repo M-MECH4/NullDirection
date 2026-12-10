@@ -114,18 +114,24 @@ async function reverseGeocodeNominatim(lat, lng) {
   }
 }
 
-async function forwardGeocodeNominatim(queryText) {
+async function searchLocationsNominatim(queryText) {
   const res = await fetch(
-    `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(queryText)}`
+    `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(queryText)}`
   );
-  if (!res.ok) return null;
+  if (!res.ok) return [];
   const results = await res.json();
-  if (!Array.isArray(results) || results.length === 0) return null;
-  return {
-    latitude: Number(results[0].lat),
-    longitude: Number(results[0].lon),
-    locationName: results[0].display_name || queryText,
-  };
+  if (!Array.isArray(results)) return [];
+  return results.map((r) => ({
+    latitude: Number(r.lat),
+    longitude: Number(r.lon),
+    locationName: r.display_name || queryText,
+    source: 'OpenStreetMap',
+  }));
+}
+
+async function forwardGeocodeNominatim(queryText) {
+  const matches = await searchLocationsNominatim(queryText);
+  return matches.length > 0 ? matches[0] : null;
 }
 
 function getInsertedLocations() {
@@ -635,6 +641,75 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
 });
 
 document.getElementById('position-search').addEventListener('input', renderPositionsTable);
+
+function applyMapSearchChoice(choice) {
+  document.getElementById('hazard-location').value = choice.locationName;
+  setPickerLocation(choice.latitude, choice.longitude, choice.locationName);
+  document.getElementById('map-search-results').classList.add('hidden');
+  document.getElementById('map-search-clear').classList.remove('hidden');
+}
+
+document.getElementById('map-search-clear').addEventListener('click', () => {
+  document.getElementById('map-search-input').value = '';
+  document.getElementById('map-search-results').classList.add('hidden');
+  document.getElementById('map-search-clear').classList.add('hidden');
+});
+
+document.getElementById('map-search-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const q = document.getElementById('map-search-input').value.trim();
+  const resultsEl = document.getElementById('map-search-results');
+  const clearBtn = document.getElementById('map-search-clear');
+  if (!q) {
+    resultsEl.classList.add('hidden');
+    return;
+  }
+
+  clearBtn.classList.remove('hidden');
+  resultsEl.classList.remove('hidden');
+  resultsEl.innerHTML = '<div class="map-search-item">Searching locations...</div>';
+
+  const lower = q.toLowerCase();
+  const localMatches = getInsertedLocations().filter((item) =>
+    item.locationName.toLowerCase().includes(lower)
+  );
+  let remoteMatches = [];
+  try {
+    remoteMatches = await searchLocationsNominatim(q);
+  } catch {
+    remoteMatches = [];
+  }
+
+  const seen = new Set();
+  const combined = [];
+  for (const item of [...localMatches, ...remoteMatches]) {
+    const key = item.locationName.trim().toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      combined.push(item);
+    }
+  }
+
+  if (combined.length === 0) {
+    resultsEl.innerHTML = `<div class="map-search-item">No matching locations found for "${escapeHtml(q)}".</div>`;
+    return;
+  }
+
+  if (combined.length === 1) {
+    applyMapSearchChoice(combined[0]);
+    return;
+  }
+
+  resultsEl.innerHTML = '';
+  for (const item of combined.slice(0, 6)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'map-search-item';
+    btn.innerHTML = `<strong>${escapeHtml(item.locationName)}</strong><br><small style="color:#94a3b8">${escapeHtml(item.source)} • ${Number(item.latitude).toFixed(5)}, ${Number(item.longitude).toFixed(5)}</small>`;
+    btn.addEventListener('click', () => applyMapSearchChoice(item));
+    resultsEl.appendChild(btn);
+  }
+});
 
 document.getElementById('export-hazards-btn').addEventListener('click', () => {
   const payload = state.hazards.map((h) => ({

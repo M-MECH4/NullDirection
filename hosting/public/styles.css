@@ -244,6 +244,40 @@ body {
   background: #0f172a;
 }
 
+.map-search-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.map-search-bar input {
+  flex: 1;
+}
+
+.map-search-results {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.map-search-item {
+  width: 100%;
+  text-align: left;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 0.84rem;
+}
+
+.map-search-item:hover {
+  border-color: var(--accent);
+}
+
 .form-stack {
   display: grid;
   gap: 12px;

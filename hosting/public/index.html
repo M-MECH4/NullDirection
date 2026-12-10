@@ -106,6 +106,20 @@
               <span><i class="dot dot-user"></i>User Position</span>
             </div>
           </div>
+          <form id="map-search-form" class="map-search-bar">
+            <input
+              id="map-search-input"
+              type="search"
+              placeholder="Search any location or address on the map..."
+            />
+            <button id="map-search-btn" class="btn btn-secondary btn-sm" type="submit">
+              Search Location
+            </button>
+            <button id="map-search-clear" class="btn btn-secondary btn-sm hidden" type="button">
+              Clear
+            </button>
+          </form>
+          <div id="map-search-results" class="map-search-results hidden"></div>
           <div id="map"></div>
         </div>
 
